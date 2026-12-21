@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Umbrella Corporation - Terminal Weryfikacyjny</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Czcionki Google Fonts: Orbitron (futurystyczna) oraz JetBrains Mono (terminalowa) -->
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        /* Główne style i klimatyczny motyw */
+        body {
+            background-color: #050505;
+            color: #e5e5e5;
+            font-family: 'JetBrains Mono', monospace;
+            overflow-x: hidden;
+            margin: 0;
+            padding: 0;
+        }
+
+        .font-tech {
+            font-family: 'Orbitron', sans-serif;
+        }
+
+        /* Pełnoekranowe tło Canvas dla animowanego strumienia danych */
+        #matrix-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        /* Delikatny efekt linii skanowania (CRT scanlines) */
+        .scanlines {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(
+                to bottom,
+                rgba(255, 255, 255, 0),
+                rgba(255, 255, 255, 0) 50%,
+                rgba(0, 0, 0, 0.25) 50%,
+                rgba(0, 0, 0, 0.25)
+            );
+            background-size: 100% 4px;
+            z-index: 1;
+            pointer-events: none;
+            opacity: 0.4;
+        }
+
+        /* Animacja obrotu i subtelnego pulsowania logo Umbrella */
+        @keyframes spin-slow {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        @keyframes pulse-glow {
+            0%, 100% {
+                filter: drop-shadow(0 0 12px rgba(204, 0, 0, 0.55));
+            }
+            50% {
+                filter: drop-shadow(0 0 24px rgba(204, 0, 0, 0.9));
+            }
+        }
+
+        .umbrella-logo {
+            animation: spin-slow 45s linear infinite, pulse-glow 4s ease-in-out infinite;
+        }
+
+        /* Poświata dla zielonego komunikatu o sukcesie */
+        .glow-success {
+            color: #22c55e;
+            text-shadow: 0 0 10px rgba(34, 197, 94, 0.8), 0 0 25px rgba(34, 197, 94, 0.5);
+        }
+
+        /* Poświata dla czerwonego komunikatu o błędzie */
+        .glow-error {
+            color: #ef4444;
+            text-shadow: 0 0 10px rgba(239, 68, 68, 0.8), 0 0 20px rgba(239, 68, 68, 0.4);
+        }
+
+        /* Animacja delikatnego potrząśnięcia przy błędnym kodzie */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-6px); }
+            40%, 80% { transform: translateX(6px); }
+        }
+
+        .animate-shake {
+            animation: shake 0.35s ease-in-out;
+        }
+
+        /* Stylizacja szklanego panelu terminala */
+        .terminal-panel {
+            background: rgba(12, 12, 12, 0.82);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(204, 0, 0, 0.35);
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.9), inset 0 0 20px rgba(204, 0, 0, 0.08);
+        }
+
+        /* Stylizacja pola tekstowego */
+        .terminal-input {
+            background: rgba(5, 5, 5, 0.9);
+            border: 1px solid rgba(120, 120, 120, 0.5);
+            transition: all 0.25s ease;
+        }
+
+        .terminal-input:focus {
+            outline: none;
+            border-color: #cc0000;
+            box-shadow: 0 0 15px rgba(204, 0, 0, 0.45);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center relative p-4 selection:bg-red-900 selection:text-white">
+
+    <!-- Tło Canvas z animowanymi znakami -->
+    <canvas id="matrix-canvas"></canvas>
+    <!-- Nakładka scanlines -->
+    <div class="scanlines"></div>
+
+    <!-- Dyskretny przycisk sterowania dźwiękiem w prawym górnym rogu -->
+    <button
+        id="audio-toggle"
+        type="button"
+        class="fixed top-4 right-4 z-20 flex items-center gap-2 px-3.5 py-2 rounded-lg bg-black/75 hover:bg-neutral-900/90 border border-red-900/60 hover:border-red-500/80 text-[11px] font-tech tracking-[0.18em] uppercase text-neutral-300 hover:text-white transition-all duration-200 cursor-pointer backdrop-blur-sm shadow-[0_0_15px_rgba(0,0,0,0.6)]"
+        aria-label="Przełącz dźwięk"
+    >
+        <span id="audio-indicator" class="w-2 h-2 rounded-full bg-neutral-600 transition-colors duration-200"></span>
+        <span id="audio-label">DŹWIĘK: OFF</span>
+    </button>
+
+    <!-- Główny kontener zawartości -->
+    <main class="relative z-10 w-full max-w-lg flex flex-col items-center gap-8">
+
+        <!-- Górna sekcja z logo Umbrella Corporation -->
+        <header class="flex flex-col items-center gap-3 text-center">
+            <!-- Precyzyjne logo SVG: ośmiokąt podzielony na 8 naprzemiennych trójkątów (#cc0000 i #f0f0f0) -->
+            <div class="w-28 h-28 sm:w-36 sm:h-36 flex items-center justify-center">
+                <svg class="umbrella-logo w-full h-full" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-label="Logo Umbrella Corporation">
+                    <!-- Zewnętrzna cienka obwódka dla ostrości -->
+                    <polygon points="100,8 165,35 192,100 165,165 100,192 35,165 8,100 35,35" fill="#111111" stroke="#2a2a2a" stroke-width="2"/>
+                    
+                    <!-- 8 naprzemiennych trójkątów (środek: 100,100) -->
+                    <!-- 1. Czerwony (góra - prawo) -->
+                    <polygon points="100,100 100,12 162,38" fill="#cc0000"/>
+                    <!-- 2. Biały (prawo - góra) -->
+                    <polygon points="100,100 162,38 188,100" fill="#f0f0f0"/>
+                    <!-- 3. Czerwony (prawo - dół) -->
+                    <polygon points="100,100 188,100 162,162" fill="#cc0000"/>
+                    <!-- 4. Biały (dół - prawo) -->
+                    <polygon points="100,100 162,162 100,188" fill="#f0f0f0"/>
+                    <!-- 5. Czerwony (dół - lewo) -->
+                    <polygon points="100,100 100,188 38,162" fill="#cc0000"/>
+                    <!-- 6. Biały (lewo - dół) -->
+                    <polygon points="100,100 38,162 12,100" fill="#f0f0f0"/>
+                    <!-- 7. Czerwony (lewo - góra) -->
+                    <polygon points="100,100 12,100 38,38" fill="#cc0000"/>
+                    <!-- 8. Biały (góra - lewo) -->
+                    <polygon points="100,100 38,38 100,12" fill="#f0f0f0"/>
+
+                    <!-- Subtelne linie rozdzielające dla laboratoryjnej precyzji -->
+                    <g stroke="#0a0a0a" stroke-width="1.5">
+                        <line x1="100" y1="12" x2="100" y2="188"/>
+                        <line x1="12" y1="100" x2="188" y2="100"/>
+                        <line x1="38" y1="38" x2="162" y2="162"/>
+                        <line x1="162" y1="38" x2="38" y2="162"/>
+                    </g>
+
+                    <!-- Mały środkowy punkt -->
+                    <circle cx="100" cy="100" r="3" fill="#0a0a0a"/>
+                </svg>
+            </div>
+
+            <div class="space-y-1">
+                <h1 class="font-tech text-xl sm:text-2xl font-bold tracking-[0.22em] text-neutral-100 uppercase">
+                    Umbrella Corp.
+                </h1>
+                <p class="text-[11px] sm:text-xs tracking-[0.3em] text-red-500/80 uppercase">
+                    Terminal Weryfikacyjny // Raccoon Lab
+                </p>
+            </div>
+        </header>
+
+        <!-- Minimalistyczny, futurystyczny panel (terminal) -->
+        <section id="terminal-box" class="terminal-panel w-full rounded-xl p-6 sm:p-8 flex flex-col items-center gap-6 relative overflow-hidden">
+            <!-- Ozdobne narożniki terminala -->
+            <div class="absolute top-0 left-0 w-4 h-4 border-t-2 border-l-2 border-red-600/80 rounded-tl-lg"></div>
+            <div class="absolute top-0 right-0 w-4 h-4 border-t-2 border-r-2 border-red-600/80 rounded-tr-lg"></div>
+            <div class="absolute bottom-0 left-0 w-4 h-4 border-b-2 border-l-2 border-red-600/80 rounded-bl-lg"></div>
+            <div class="absolute bottom-0 right-0 w-4 h-4 border-b-2 border-r-2 border-red-600/80 rounded-br-lg"></div>
+
+            <!-- Formularz weryfikacyjny -->
+            <form id="verify-form" class="w-full flex flex-col items-center gap-5" autocomplete="off" novalidate>
+                
+                <!-- Wyraźny napis nad polem tekstowym -->
+                <label for="code-input" class="font-tech text-sm sm:text-base font-bold tracking-[0.25em] text-neutral-200 uppercase text-center">
+                    podaj kod
+                </label>
+
+                <!-- Wyśrodkowane pole tekstowe -->
+                <input
+                    type="text"
+                    id="code-input"
+                    name="code"
+                    placeholder="XXXXX-XXXXX-XXXXX"
+                    spellcheck="false"
+                    class="terminal-input w-full rounded-lg px-4 py-3.5 text-center text-base sm:text-lg tracking-[0.18em] text-white placeholder-neutral-600 uppercase"
+                />
+
+                <!-- Przycisk potwierdzenia -->
+                <button
+                    type="submit"
+                    class="w-full sm:w-auto min-w-[200px] px-8 py-3 rounded-lg font-tech text-xs sm:text-sm font-bold tracking-[0.2em] uppercase text-white bg-gradient-to-r from-red-800 via-red-700 to-red-800 hover:from-red-700 hover:via-red-600 hover:to-red-700 border border-red-500/60 shadow-[0_0_15px_rgba(204,0,0,0.35)] hover:shadow-[0_0_25px_rgba(204,0,0,0.65)] active:scale-[0.98] transition-all duration-200 cursor-pointer"
+                >
+                    Weryfikuj
+                </button>
+            </form>
+
+            <!-- Kontener na komunikat zwrotny -->
+            <div id="status-message" class="min-h-[2rem] flex items-center justify-center text-center" aria-live="polite">
+                <!-- Tutaj dynamicznie pojawi się wynik weryfikacji -->
+            </div>
+        </section>
+
+        <!-- Dyskretna stopka systemowa -->
+        <footer class="text-[10px] tracking-[0.2em] text-neutral-600 uppercase text-center">
+            System zabezpieczeń v4.2 // Dostęp tylko dla autoryzowanego personelu
+        </footer>
+    </main>
+
+    <script>
+        /**
+         * 1. ANIMACJA TŁA (STRUMIEŃ DANYCH / EFEKT MATRIXA NA CANVAS)
+         */
+        const canvas = document.getElementById('matrix-canvas');
+        const ctx = canvas.getContext('2d');
+
+        // Zestaw znaków laboratoryjnych (litery, cyfry, symbole)
+        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%&*+-=<>';
+        const fontSize = 15;
+        let columns = 0;
+        let drops = [];
+
+        // Dostosowanie rozmiaru canvas do okna przeglądarki
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            columns = Math.floor(canvas.width / fontSize);
+
+            // Zachowanie lub inicjalizacja pozycji spadających kolumn
+            const newDrops = [];
+            for (let i = 0; i < columns; i++) {
+                newDrops[i] = drops[i] !== undefined ? drops[i] : Math.random() * -50;
+            }
+            drops = newDrops;
+        }
+
+        // Rysowanie pojedynczej klatki animacji
+        function drawMatrix() {
+            // Półprzezroczyste czarne tło tworzy efekt zanikającego śladu
+            ctx.fillStyle = 'rgba(5, 5, 5, 0.08)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.font = `${fontSize}px 'JetBrains Mono', monospace`;
+
+            for (let i = 0; i < drops.length; i++) {
+                const text = chars.charAt(Math.floor(Math.random() * chars.length));
+
+                // Losowy dobór kolorów: subtelna czerwień, ciemna szarość oraz rzadkie jasne przebłyski
+                const colorRoll = Math.random();
+                if (colorRoll > 0.92) {
+                    ctx.fillStyle = '#cc0000'; // Akcent Umbrella Red
+                } else if (colorRoll > 0.85) {
+                    ctx.fillStyle = '#d4d4d4'; // Jasny szary/biały przebłysk
+                } else if (colorRoll > 0.45) {
+                    ctx.fillStyle = '#551010'; // Ciemna czerwień w tle
+                } else {
+                    ctx.fillStyle = '#262626'; // Ciemny szary
+                }
+
+                const x = i * fontSize;
+                const y = drops[i] * fontSize;
+                ctx.fillText(text, x, y);
+
+                // Reset kolumny po wyjściu poza dolną krawędź ekranu
+                if (y > canvas.height && Math.random() > 0.975) {
+                    drops[i] = 0;
+                }
+
+                drops[i] += 0.65; // Umiarkowane, klimatyczne tempo opadania
+            }
+
+            requestAnimationFrame(drawMatrix);
+        }
+
+        // Inicjalizacja Canvas po załadowaniu okna i nasłuchiwanie zmiany rozmiaru
+        window.addEventListener('resize', resizeCanvas);
+        window.onload = function () {
+            resizeCanvas();
+            drawMatrix();
+            document.getElementById('code-input').focus();
+        };
+
+        /**
+         * 2. SILNIK DŹWIĘKOWY (WEB AUDIO API - BEZ ZEWNĘTRZNYCH PLIKÓW)
+         */
+        let audioCtx = null;
+        let masterGain = null;
+        let ambientNodes = null;
+        let dataBlipInterval = null;
+        let isSoundEnabled = false;
+        let userManuallyMuted = false;
+
+        const audioToggleBtn = document.getElementById('audio-toggle');
+        const audioIndicator = document.getElementById('audio-indicator');
+        const audioLabel = document.getElementById('audio-label');
+
+        // Aktualizacja wyglądu przycisku DŹWIĘK: ON / OFF
+        function updateAudioUI() {
+            if (isSoundEnabled) {
+                audioLabel.textContent = 'DŹWIĘK: ON';
+                audioIndicator.className = 'w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981] transition-colors duration-200';
+            } else {
+                audioLabel.textContent = 'DŹWIĘK: OFF';
+                audioIndicator.className = 'w-2 h-2 rounded-full bg-neutral-600 transition-colors duration-200';
+            }
+        }
+
+        // Inicjalizacja kontekstu audio (wymagana po interakcji użytkownika)
+        function ensureAudioContext() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContextClass();
+                masterGain = audioCtx.createGain();
+                masterGain.gain.value = 0.35;
+                masterGain.connect(audioCtx.destination);
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        // Uruchomienie hakerskiego tła (niski dron serwerowni + pulsujący filtr + szum + losowe piknięcia)
+        function startAmbient() {
+            if (ambientNodes) return;
+            ensureAudioContext();
+
+            const ambientGain = audioCtx.createGain();
+            ambientGain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+            ambientGain.gain.exponentialRampToValueAtTime(0.28, audioCtx.currentTime + 1.2);
+            ambientGain.connect(masterGain);
+
+            // Filtr dolnoprzepustowy dla głębokiego, stłumionego klimatu serwerowni
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = 180;
+            filter.Q.value = 3;
+            filter.connect(ambientGain);
+
+            // Dwa lekko rozstrojone oscylatory tworzące ciężki dron (55 Hz i 55.6 Hz)
+            const osc1 = audioCtx.createOscillator();
+            osc1.type = 'sawtooth';
+            osc1.frequency.value = 55;
+            osc1.connect(filter);
+
+            const osc2 = audioCtx.createOscillator();
+            osc2.type = 'triangle';
+            osc2.frequency.value = 55.6;
+            osc2.connect(filter);
+
+            // LFO delikatnie modulujące częstotliwość filtra (efekt "oddychania" maszyny)
+            const lfo = audioCtx.createOscillator();
+            const lfoGain = audioCtx.createGain();
+            lfo.type = 'sine';
+            lfo.frequency.value = 0.18;
+            lfoGain.gain.value = 65;
+            lfo.connect(lfoGain);
+            lfoGain.connect(filter.frequency);
+
+            // Subtelny szum wentylatorów / serwerowni
+            const bufferSize = audioCtx.sampleRate * 2;
+            const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const output = noiseBuffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                output[i] = Math.random() * 2 - 1;
+            }
+            const noiseSource = audioCtx.createBufferSource();
+            noiseSource.buffer = noiseBuffer;
+            noiseSource.loop = true;
+
+            const noiseFilter = audioCtx.createBiquadFilter();
+            noiseFilter.type = 'bandpass';
+            noiseFilter.frequency.value = 420;
+            noiseFilter.Q.value = 1.5;
+
+            const noiseGain = audioCtx.createGain();
+            noiseGain.gain.value = 0.04;
+
+            noiseSource.connect(noiseFilter);
+            noiseFilter.connect(noiseGain);
+            noiseGain.connect(ambientGain);
+
+            osc1.start();
+            osc2.start();
+            lfo.start();
+            noiseSource.start();
+
+            ambientNodes = { ambientGain, osc1, osc2, lfo, noiseSource };
+
+            // Losowe, dyskretne "piknięcia" transmisji danych w tle
+            dataBlipInterval = setInterval(() => {
+                if (!isSoundEnabled || !audioCtx || Math.random() > 0.55) return;
+                playDataBlip();
+            }, 1400);
+        }
+
+        // Zatrzymanie tła audio
+        function stopAmbient() {
+            if (dataBlipInterval) {
+                clearInterval(dataBlipInterval);
+                dataBlipInterval = null;
+            }
+            if (ambientNodes && audioCtx) {
+                const { ambientGain, osc1, osc2, lfo, noiseSource } = ambientNodes;
+                const now = audioCtx.currentTime;
+                ambientGain.gain.cancelScheduledValues(now);
+                ambientGain.gain.setValueAtTime(Math.max(ambientGain.gain.value, 0.001), now);
+                ambientGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+
+                setTimeout(() => {
+                    try {
+                        osc1.stop();
+                        osc2.stop();
+                        lfo.stop();
+                        noiseSource.stop();
+                    } catch (e) {}
+                }, 400);
+
+                ambientNodes = null;
+            }
+        }
+
+        // Dyskretny dźwięk transmisji danych w tle
+        function playDataBlip() {
+            if (!audioCtx || !isSoundEnabled) return;
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+
+            osc.type = 'sine';
+            const freqs = [880, 1174, 1318, 1760, 2093];
+            const baseFreq = freqs[Math.floor(Math.random() * freqs.length)];
+            osc.frequency.setValueAtTime(baseFreq, now);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.035, now + 0.01);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+
+            osc.connect(gain);
+            gain.connect(masterGain);
+
+            osc.start(now);
+            osc.stop(now + 0.1);
+        }
+
+        // Krótkie mechaniczne kliknięcie przy wpisywaniu znaku
+        function playKeyClick() {
+            if (!isSoundEnabled) return;
+            ensureAudioContext();
+            const now = audioCtx.currentTime;
+
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+
+            osc.type = 'triangle';
+            // Lekka losowość wysokości dźwięku dla realizmu
+            const pitch = 1100 + Math.random() * 250;
+            osc.frequency.setValueAtTime(pitch, now);
+            osc.frequency.exponentialRampToValueAtTime(220, now + 0.025);
+
+            gain.gain.setValueAtTime(0.14, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+
+            osc.connect(gain);
+            gain.connect(masterGain);
+
+            osc.start(now);
+            osc.stop(now + 0.035);
+        }
+
+        // Wyraźny, dwutonowy, szorstki dźwięk błędu (sawtooth + square: 180Hz -> 130Hz)
+        function playErrorSound() {
+            if (!isSoundEnabled) return;
+            ensureAudioContext();
+            const now = audioCtx.currentTime;
+
+            const notes = [
+                { freq: 180, start: 0, duration: 0.18 },
+                { freq: 130, start: 0.2, duration: 0.28 }
+            ];
+
+            notes.forEach(({ freq, start, duration }) => {
+                const oscSaw = audioCtx.createOscillator();
+                const oscSq = audioCtx.createOscillator();
+                const filter = audioCtx.createBiquadFilter();
+                const gain = audioCtx.createGain();
+
+                oscSaw.type = 'sawtooth';
+                oscSq.type = 'square';
+                oscSaw.frequency.setValueAtTime(freq, now + start);
+                oscSq.frequency.setValueAtTime(freq * 0.98, now + start);
+
+                filter.type = 'lowpass';
+                filter.frequency.value = 950;
+
+                gain.gain.setValueAtTime(0.001, now + start);
+                gain.gain.linearRampToValueAtTime(0.28, now + start + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + start + duration);
+
+                oscSaw.connect(filter);
+                oscSq.connect(filter);
+                filter.connect(gain);
+                gain.connect(masterGain);
+
+                oscSaw.start(now + start);
+                oscSq.start(now + start);
+                oscSaw.stop(now + start + duration + 0.02);
+                oscSq.stop(now + start + duration + 0.02);
+            });
+        }
+
+        // Pozytywny, futurystyczny akord / arpeggio sukcesu (skala durowa C5 -> E5 -> G5 -> C6)
+        function playSuccessSound() {
+            if (!isSoundEnabled) return;
+            ensureAudioContext();
+            const now = audioCtx.currentTime;
+
+            const notes = [
+                { freq: 523.25, start: 0.0, duration: 0.45 },   // C5
+                { freq: 659.25, start: 0.08, duration: 0.45 },  // E5
+                { freq: 783.99, start: 0.16, duration: 0.5 },   // G5
+                { freq: 1046.5, start: 0.26, duration: 0.85 }   // C6
+            ];
+
+            notes.forEach(({ freq, start, duration }) => {
+                const oscSine = audioCtx.createOscillator();
+                const oscTri = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                oscSine.type = 'sine';
+                oscTri.type = 'triangle';
+                oscSine.frequency.setValueAtTime(freq, now + start);
+                oscTri.frequency.setValueAtTime(freq, now + start);
+
+                gain.gain.setValueAtTime(0.001, now + start);
+                gain.gain.linearRampToValueAtTime(0.2, now + start + 0.025);
+                gain.gain.exponentialRampToValueAtTime(0.0008, now + start + duration);
+
+                oscSine.connect(gain);
+                oscTri.connect(gain);
+                gain.connect(masterGain);
+
+                oscSine.start(now + start);
+                oscTri.start(now + start);
+                oscSine.stop(now + start + duration + 0.05);
+                oscTri.stop(now + start + duration + 0.05);
+            });
+        }
+
+        // Włączenie dźwięku
+        function enableSound() {
+            isSoundEnabled = true;
+            userManuallyMuted = false;
+            ensureAudioContext();
+            startAmbient();
+            updateAudioUI();
+        }
+
+        // Wyłączenie dźwięku
+        function disableSound() {
+            isSoundEnabled = false;
+            userManuallyMuted = true;
+            stopAmbient();
+            updateAudioUI();
+        }
+
+        // Obsługa przycisku w prawym górnym rogu
+        audioToggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (isSoundEnabled) {
+                disableSound();
+            } else {
+                enableSound();
+            }
+        });
+
+        // Automatyczne uruchomienie dźwięku po pierwszej interakcji na stronie (zgodnie z polityką przeglądarek)
+        function autoUnlockAudio(e) {
+            if (userManuallyMuted || isSoundEnabled) return;
+            if (e.target === audioToggleBtn || audioToggleBtn.contains(e.target)) return;
+            enableSound();
+        }
+        document.addEventListener('click', autoUnlockAudio, { once: true });
+        document.addEventListener('keydown', autoUnlockAudio, { once: true });
+
+        /**
+         * 3. LOGIKA WERYFIKACJI KODU
+         */
+        const VALID_CODE = 'IL5MZ-4NBY8-X28J5';
+        const NORMALIZED_VALID_CODE = VALID_CODE.replace(/-/g, '');
+        const form = document.getElementById('verify-form');
+        const codeInput = document.getElementById('code-input');
+        const statusMessage = document.getElementById('status-message');
+        const terminalBox = document.getElementById('terminal-box');
+
+        form.addEventListener('submit', function (event) {
+            event.preventDefault(); // Zablokowanie przeładowania strony
+
+            // Upewnienie się, że dźwięk jest aktywny jeśli użytkownik nie wyciszył ręcznie
+            if (!isSoundEnabled && !userManuallyMuted) {
+                enableSound();
+            }
+
+            // Normalizacja wpisanej wartości: usunięcie spacji i myślników oraz zamiana na wielkie litery
+            const normalizedEnteredCode = codeInput.value.replace(/[\s-]+/g, '').toUpperCase();
+
+            // Wyczyszczenie poprzednich animacji błędu
+            terminalBox.classList.remove('animate-shake');
+            void terminalBox.offsetWidth; // Wymuszenie ponownego przeliczenia CSS dla animacji
+
+            if (normalizedEnteredCode === NORMALIZED_VALID_CODE) {
+                // Automatyczne sformatowanie pola na wersję z myślnikami i wielkimi literami
+                codeInput.value = VALID_CODE;
+
+                // Sukces: wyraźny zielony napis z poświatą + pozytywny dźwięk
+                statusMessage.innerHTML = `
+                    <p class="font-tech text-sm sm:text-base font-bold tracking-[0.2em] uppercase glow-success">
+                        kod zaakceptowany <br></br>
+			Aktywuj na steam
+                    </p>
+                `;
+                codeInput.style.borderColor = '#22c55e';
+                codeInput.style.boxShadow = '0 0 18px rgba(34, 197, 94, 0.45)';
+                playSuccessSound();
+            } else {
+                // Błąd: subtelny czerwony komunikat + krótkie potrząśnięcie panelu + dźwięk błędu
+                statusMessage.innerHTML = `
+                    <p class="font-tech text-xs sm:text-sm font-bold tracking-[0.2em] uppercase glow-error">
+                        błędny kod
+                    </p>
+                `;
+                codeInput.style.borderColor = '#ef4444';
+                codeInput.style.boxShadow = '0 0 15px rgba(239, 68, 68, 0.4)';
+                terminalBox.classList.add('animate-shake');
+                playErrorSound();
+            }
+        });
+
+        // Resetowanie obramowania pola i dźwięk klawisza przy wpisywaniu
+        codeInput.addEventListener('input', function () {
+            codeInput.style.borderColor = '';
+            codeInput.style.boxShadow = '';
+            statusMessage.innerHTML = '';
+            playKeyClick();
+        });
+    </script>
+</body>
+</html>
